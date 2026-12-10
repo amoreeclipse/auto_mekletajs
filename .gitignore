@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+*.csv
+cache.json
+*.tmp
+test.py
+.env

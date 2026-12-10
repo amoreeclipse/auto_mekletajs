@@ -1,0 +1,425 @@
+import requests
+import csv
+import time
+from pathlib import Path
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin
+
+
+BASE_URL = "https://www.ss.com/lv/transport/cars/"
+CSV_FILE = Path(__file__).parent / "cars.csv"
+
+DELAY = 2
+MAX_PAGES = 2
+
+COLUMNS = [
+    "brand",
+    "model",
+    "year",
+    "engine",
+    "mileage",
+    "price",
+    "url",
+    "fuel",
+    "engine_volume"
+]
+
+
+# Automašīnu marku iegūšana
+def get_brands():
+
+    response = requests.get(BASE_URL, timeout=15)
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    brands = {}
+
+    excluded = [
+        "new",
+        "search",
+        "rss",
+        "others",
+        "exclusive-cars",
+        "electric-cars",
+        "retro-cars",
+        "sport-cars",
+        "tuned-cars",
+        "exchange"
+    ]
+
+    for link in soup.find_all("a", href=True):
+
+        href = link["href"]
+        name = link.get_text(strip=True)
+
+        if href.startswith("/lv/transport/cars/"):
+
+            path = href.removeprefix("/lv/transport/cars/")
+            path = path.strip("/")
+
+            if not path or "/" in path or not name:
+                continue
+
+            if path in excluded:
+                continue
+
+            if path.endswith(".html"):
+                continue
+
+            brands[name] = urljoin(BASE_URL, href)
+
+    return brands
+
+
+# Automašīnas markas un modeļa atdalīšana
+def split_car_name(full_name):
+
+    multiword_brands = [
+        "Alfa Romeo",
+        "Land Rover",
+        "Mercedes Benz",
+        "Mercedes-Benz",
+        "Aston Martin",
+        "Rolls Royce",
+        "Rolls-Royce",
+        "Great Wall"
+    ]
+
+    for brand in multiword_brands:
+
+        if full_name.lower().startswith(brand.lower() + " "):
+
+            model = full_name[len(brand):].strip()
+
+            if brand in ("Mercedes Benz", "Mercedes-Benz"):
+                brand = "Mercedes"
+
+            return brand, model
+
+    parts = full_name.split(maxsplit=1)
+
+    if len(parts) == 2:
+        return parts[0], parts[1]
+
+    return full_name, ""
+
+
+# Dzinēja parametru noteikšana
+def parse_engine(engine):
+
+    engine = engine.strip().upper()
+
+    if engine == "E":
+        return "electric", None
+
+    if engine in ("-", ""):
+        return "unknown", None
+
+    if engine.endswith("D"):
+
+        fuel = "diesel"
+        volume = engine[:-1]
+
+    elif engine.endswith("H"):
+
+        fuel = "hybrid"
+        volume = engine[:-1]
+
+    else:
+
+        fuel = "petrol_or_gas"
+        volume = engine
+
+    try:
+        volume = float(volume)
+
+    except ValueError:
+        volume = None
+        fuel = "unknown"
+
+    return fuel, volume
+
+
+# Nobraukuma apstrāde
+def parse_mileage(mileage):
+
+    mileage = "".join(mileage.split())
+
+    if mileage in ("-", ""):
+        return None
+
+    try:
+
+        if "tūkst." in mileage:
+
+            return int(
+                mileage.replace("tūkst.", "")
+            ) * 1000
+
+        return int(mileage)
+
+    except ValueError:
+        return None
+
+
+# Automašīnu datu iegūšana no vienas lapas
+def get_cars(source, url):
+
+    response = requests.get(url, timeout=15)
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    cars = []
+
+    for row in soup.find_all("tr"):
+
+        cells = row.find_all("td", recursive=False)
+
+        values = []
+
+        for cell in cells:
+            values.append(cell.get_text(strip=True))
+
+        car_brand = source
+
+        # Elektromobiļu sadaļa
+        if source == "Elektromobīļi" and len(cells) == 7:
+
+            full_name = values[3]
+
+            car_brand, model = split_car_name(full_name)
+
+            year = values[4]
+            engine = "E"
+            mileage = values[5]
+            price = values[6]
+
+        # Tesla sadaļa
+        elif source == "Tesla" and len(cells) == 7:
+
+            model = values[3]
+            year = values[4]
+            engine = "E"
+            mileage = values[5]
+            price = values[6]
+
+        # Standarta tabulas struktūra
+        elif len(cells) == 8 and source != "Elektromobīļi":
+
+            model = values[3]
+            year = values[4]
+            engine = values[5]
+            mileage = values[6]
+            price = values[7]
+
+        else:
+            continue
+
+        # Pārdošanas sludinājumu filtrēšana
+        if not price.endswith("€"):
+            continue
+
+        # Gada un cenas apstrāde
+        try:
+
+            year = int(year)
+
+            price = int(
+                price.replace("€", "")
+                     .replace(",", "")
+                     .replace(" ", "")
+            )
+
+        except ValueError:
+            continue
+
+        # Nobraukuma apstrāde
+        mileage = parse_mileage(mileage)
+
+        # Dzinēja parametri
+        fuel, engine_volume = parse_engine(engine)
+
+        # Elektromobiļu parametri
+        if source in ("Tesla", "Elektromobīļi"):
+
+            engine = "E"
+            fuel = "electric"
+            engine_volume = None
+
+        # Sludinājuma saite
+        link = cells[2].find("a", href=True)
+
+        if link is None:
+            continue
+
+        car_url = urljoin(url, link["href"])
+
+        if "/msg/lv/transport/cars/" not in car_url:
+            continue
+
+        # Automašīnas datu vārdnīca
+        car = {
+            "brand": car_brand,
+            "model": model,
+            "year": year,
+            "engine": engine,
+            "mileage": mileage,
+            "price": price,
+            "url": car_url,
+            "fuel": fuel,
+            "engine_volume": engine_volume
+        }
+
+        cars.append(car)
+
+    # Nākamās lapas atrašana
+    next_page = None
+
+    for link in soup.find_all("a", href=True):
+
+        if link.get_text(strip=True) == "Nākamie":
+
+            next_page = urljoin(url, link["href"])
+            break
+
+    return cars, next_page
+
+
+# Vairāku lapu apstrāde
+def get_all_pages(source, url, max_pages=MAX_PAGES):
+
+    cars = []
+    seen_urls = set()
+    visited_pages = set()
+
+    page = 1
+
+    while url and page <= max_pages:
+
+        # Atkārtotu lapu novēršana
+        if url in visited_pages:
+            break
+
+        visited_pages.add(url)
+
+        time.sleep(DELAY)
+
+        page_cars, next_page = get_cars(source, url)
+
+        new_cars = []
+
+        # Sludinājumu dublikātu novēršana
+        for car in page_cars:
+
+            if car["url"] not in seen_urls:
+
+                seen_urls.add(car["url"])
+                new_cars.append(car)
+
+        cars.extend(new_cars)
+
+        print(
+            f"{source}, {page}. lapa: "
+            f"{len(new_cars)} automašīnas"
+        )
+
+        url = next_page
+        page += 1
+
+    return cars
+
+
+# Datu saglabāšana CSV failā
+def save_cars(cars):
+
+    temp_file = CSV_FILE.with_suffix(".tmp")
+
+    with open(
+        temp_file,
+        "w",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=COLUMNS
+        )
+
+        writer.writeheader()
+        writer.writerows(cars)
+
+    temp_file.replace(CSV_FILE)
+
+    print("Dati saglabāti failā cars.csv")
+
+
+# Automašīnu datubāzes atjaunošana
+def update_database(max_pages=MAX_PAGES):
+
+    brands = get_brands()
+
+    # Datu avotu izveide
+    sources = brands.copy()
+
+    sources["Elektromobīļi"] = urljoin(
+        BASE_URL,
+        "electric-cars/"
+    )
+
+    all_cars = []
+    seen_urls = set()
+    duplicates = 0
+
+    print("Marku skaits:", len(brands))
+    print("Datu avotu skaits:", len(sources))
+
+    for source, url in sources.items():
+
+        try:
+
+            cars = get_all_pages(
+                source,
+                url,
+                max_pages
+            )
+
+            for car in cars:
+
+                if car["url"] not in seen_urls:
+
+                    seen_urls.add(car["url"])
+                    all_cars.append(car)
+
+                else:
+                    duplicates += 1
+
+        except requests.RequestException as error:
+
+            print(f"Kļūda: {source}: {error}")
+            print("Datubāze netika pārrakstīta")
+
+            raise
+
+    if all_cars:
+        save_cars(all_cars)
+
+    print("Izlaisto dublikātu skaits:", duplicates)
+    print("Kopējais automašīnu skaits:", len(all_cars))
+
+    electric_count = sum(
+        1 for car in all_cars
+        if car["fuel"] == "electric"
+    )
+
+    print("Elektromobiļu skaits:", electric_count)
+
+    return all_cars
+
+
+# Programmas izpilde
+if __name__ == "__main__":
+
+    update_database()
