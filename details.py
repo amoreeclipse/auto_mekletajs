@@ -14,10 +14,12 @@ def load_cache():
 
     try:
         with open(CACHE_FILE, "r", encoding="utf-8") as file:
-            return json.load(file)
+            cache = json.load(file)
 
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
+
+    return cache if isinstance(cache, dict) else {}
 
 
 # Kešatmiņas saglabāšana
@@ -133,17 +135,23 @@ def get_details(url, refresh=False):
     cache = load_cache()
 
     # Datu pārbaude kešatmiņā
-    if url in cache and not refresh:
-
-        cached = cache[url]
-
-        age = time.time() - cached["timestamp"]
-
-        if age < CACHE_LIFETIME:
-
+    cached = cache.get(url)
+    if not refresh and isinstance(cached, dict):
+        timestamp = cached.get("timestamp")
+        data = cached.get("data")
+        now = time.time()
+        if (
+            type(timestamp) in (int, float)
+            and now - CACHE_LIFETIME < timestamp <= now
+            and isinstance(data, dict)
+            and isinstance(data.get("model"), str)
+            and data["model"].strip()
+            and data.get("fuel") in (
+                "unknown", "electric", "diesel", "hybrid", "petrol", "petrol_gas"
+            )
+        ):
             print("Dati iegūti no kešatmiņas")
-
-            return cached["data"]
+            return data
 
     # Datu iegūšana no interneta
     response = requests.get(url, timeout=15)

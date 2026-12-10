@@ -1,6 +1,7 @@
 import requests
 import csv
 import time
+from math import isfinite
 from pathlib import Path
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
@@ -302,6 +303,8 @@ def parse_engine(engine):
     try:
 
         volume = float(volume)
+        if not isfinite(volume) or volume <= 0:
+            raise ValueError
 
     except ValueError:
 
@@ -462,13 +465,6 @@ def get_cars(source, url, brand_names=None):
 
         fuel, engine_volume = parse_engine(engine)
 
-        # Elektromobiļu parametri
-        if source in ("Tesla", "Elektromobīļi"):
-
-            engine = "E"
-            fuel = "electric"
-            engine_volume = None
-
         # Sludinājuma saite
         link = cells[2].find("a", href=True)
 
@@ -510,6 +506,29 @@ def get_cars(source, url, brand_names=None):
     return cars, next_page
 
 
+# Precīzāku dublikāta datu apvienošana
+def _merge_car(existing, candidate):
+    for field, unknown in (("brand", "Citas markas"), ("model", "Citi")):
+        if existing[field] == unknown:
+            existing[field] = candidate[field]
+
+    fuel = existing["fuel"]
+    candidate_fuel = candidate["fuel"]
+
+    # Pretrunas gadījumā saglabā pirmos noteiktos dzinēja datus
+    if (
+        (fuel == "unknown" and candidate_fuel != "unknown")
+        or (fuel == "petrol_or_gas" and candidate_fuel in ("petrol", "petrol_gas"))
+        or (
+            fuel == candidate_fuel != "unknown"
+            and existing["engine_volume"] is None
+            and candidate["engine_volume"] is not None
+        )
+    ):
+        for field in ("fuel", "engine", "engine_volume"):
+            existing[field] = candidate[field]
+
+
 # Vairāku lapu apstrāde
 def get_all_pages(
     source,
@@ -518,8 +537,7 @@ def get_all_pages(
     brand_names=None
 ):
 
-    cars = []
-    seen_urls = set()
+    cars_by_url = {}
     visited_pages = set()
 
     page = 1
@@ -541,27 +559,27 @@ def get_all_pages(
             brand_names
         )
 
-        new_cars = []
+        new_count = 0
 
         # Sludinājumu dublikātu novēršana
         for car in page_cars:
 
-            if car["url"] not in seen_urls:
-
-                seen_urls.add(car["url"])
-                new_cars.append(car)
-
-        cars.extend(new_cars)
+            car_url = car["url"]
+            if car_url in cars_by_url:
+                _merge_car(cars_by_url[car_url], car)
+            else:
+                cars_by_url[car_url] = car
+                new_count += 1
 
         print(
             f"{source}, {page}. lapa: "
-            f"{len(new_cars)} automašīnas"
+            f"{new_count} automašīnas"
         )
 
         url = next_page
         page += 1
 
-    return cars
+    return list(cars_by_url.values())
 
 
 # Datu saglabāšana CSV failā
@@ -644,28 +662,7 @@ def update_database(max_pages=MAX_PAGES):
 
                     duplicates += 1
 
-                    # Iepriekš saglabātā sludinājuma dati
-                    existing_car = cars_by_url[car_url]
-
-                    # Precīzākas markas saglabāšana
-                    if existing_car["brand"] == "Citas markas":
-
-                        existing_car["brand"] = car["brand"]
-
-                    # Precīzāka modeļa saglabāšana
-                    if existing_car["model"] == "Citi":
-
-                        existing_car["model"] = car["model"]
-
-                    # Elektromobiļa parametru precizēšana
-                    if (
-                        existing_car["fuel"] == "unknown"
-                        and car["fuel"] == "electric"
-                    ):
-
-                        existing_car["fuel"] = "electric"
-                        existing_car["engine"] = "E"
-                        existing_car["engine_volume"] = None
+                    _merge_car(cars_by_url[car_url], car)
 
         except requests.RequestException as error:
 
@@ -674,9 +671,10 @@ def update_database(max_pages=MAX_PAGES):
 
             raise
 
-    if all_cars:
+    if not all_cars:
+        raise ValueError("Nav atrasts neviens sludinājums. Datubāze netika pārrakstīta.")
 
-        save_cars(all_cars)
+    save_cars(all_cars)
 
     print("Izlaisto dublikātu skaits:", duplicates)
     print("Kopējais automašīnu skaits:", len(all_cars))
