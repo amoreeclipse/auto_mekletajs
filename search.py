@@ -10,6 +10,9 @@ def filtre_autos(auto_saraksts, filtri):
         if filtri["modelis"]:
             if not auto["model"].lower() or filtri["modelis"] not in auto["model"].lower():
                 continue
+        if filtri["dzinejs"]:
+            if not auto["engine"].lower() or filtri["dzinejs"] not in auto["engine"].lower():
+                continue
         if filtri["cena_min"] is not None:
             if auto["price"] is None or auto["price"] < filtri["cena_min"]:
                 continue

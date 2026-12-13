@@ -4,6 +4,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox, ttk
 from search import filtre_autos
+from scrapper import get_brand_names
 
 CSV_FILE = Path(__file__).parent / "cars.csv"
 
@@ -19,11 +20,22 @@ def ieladet_auto():
         """csv.DictReader(f) automātiski paņem CSV faila pašu pirmo rindu (virsrakstus: brand, model, year, price u.c.) un katru nākamo rindu pārvērš par vārdnīcu"""
         reader = csv.DictReader(f)
         for rinda in reader:
-            if not rinda["price"] or not rinda["year"] or not rinda["mileage"]:
-                continue
-            rinda["price"] = int(rinda["price"])
-            rinda["year"] = int(rinda["year"]) 
-            rinda["mileage"] = int(rinda["mileage"]) 
+            if rinda["price"]:
+                rinda["price"] = int(rinda["price"])
+            else:
+                continue  # Ja cena nav norādīta, izlaist šo ierakstu
+            if rinda["year"]:
+                rinda["year"] = int(rinda["year"]) 
+            else:
+                rinda["year"] = None
+            if rinda["mileage"]:
+                rinda["mileage"] = int(rinda["mileage"])
+            else:
+                rinda["mileage"] = None
+                
+            
+            
+    
             auto_saraksts.append(rinda)
     return auto_saraksts
 
@@ -53,15 +65,48 @@ class AutoMekletajsApp:#apvieno visu programmas logu, pogas un funkcijas vienā 
         # Filtru rāmis augšpusē
         filtru_ramis = ttk.LabelFrame(self.root, text="Meklēšanas filtri", padding=10)
         filtru_ramis.pack(fill="x", padx=10, pady=5)
+#markas saraksts
+        markas = set(get_brand_names({}).values())
+        for auto in self.visi_auto:
+            if auto.get("brand"):
+                markas.add(auto["brand"])
 
-        # Ievades lauki
+        marku_saraksts = ["Visas"] + sorted(markas)
+        
+
+#pogas un logi
         ttk.Label(filtru_ramis, text="Marka:").grid(row=0, column=0, sticky="w", padx=5)
-        self.marka_entry = ttk.Entry(filtru_ramis, width=15)
+
+        self.marka_entry = ttk.Combobox(
+            filtru_ramis,
+            values=marku_saraksts,
+            width=15,
+            
+        )
+        self.marka_entry.set("Visas")  # Sākumā parāda "Visas", nevis tukšu lodziņu
         self.marka_entry.grid(row=0, column=1, padx=5, pady=2)
 
+        #dzinejs
+        dzineji = {auto["engine"] for auto in self.visi_auto if auto.get("engine")}
+        dzineju_saraksts = ["Visi"] + sorted(dzineji)
+        ttk.Label(filtru_ramis, text="dzinējs:").grid(row=7, column=0, sticky="w", padx=5)
+        self.dzinejs_entry = ttk.Combobox(filtru_ramis, values=dzineju_saraksts, width=15)
+        self.dzinejs_entry.set("Visi")
+        self.dzinejs_entry.grid(row=7, column=1, padx=5, pady=2)
+        
+
+#modļu dati pēc markas
+        self.dzinejs_entry.bind("<<ComboboxSelected>>", self.atjaunot_modelus)#nostrādā kad izvēlas dzineju
+        self.dzinejs_entry.bind("<KeyRelease>", self.atjaunot_modelus)#nostrādā pēc dzineja ierakstīšanas
+        self.marka_entry.bind("<<ComboboxSelected>>", self.atjaunot_modelus)#nostrādā kad izvēlas marku
+        self.marka_entry.bind("<KeyRelease>", self.atjaunot_modelus)#nostrādā pēc markas ierakstīšanas
+
         ttk.Label(filtru_ramis, text="Modelis:").grid(row=0, column=2, sticky="w", padx=5)
-        self.modelis_entry = ttk.Entry(filtru_ramis, width=15)
+        self.modelis_entry = ttk.Combobox(filtru_ramis, width=15)
+        self.modelis_entry.set("Visi")
         self.modelis_entry.grid(row=0, column=3, padx=5, pady=2)
+        self.atjaunot_modelus()#lai uzreiz būtu
+
 
         ttk.Label(filtru_ramis, text="Cena no (€):").grid(row=1, column=0, sticky="w", padx=5)
         self.cena_min_entry = ttk.Entry(filtru_ramis, width=15)
@@ -116,21 +161,55 @@ class AutoMekletajsApp:#apvieno visu programmas logu, pogas un funkcijas vienā 
         self.tabula.bind("<Double-1>", self.atvert_saiti)# piesaista tabulai dubultklikšķa saites atveri
 
     def meklet(self):
+            
+        marka = self.marka_entry.get().strip().lower()
+        if marka == "visas":
+            marka = ""
+        
+        dzinejs = self.dzinejs_entry.get().strip().lower()
+        if dzinejs == "visi":
+            dzinejs = ""
+
+        models = self.modelis_entry.get().strip().lower()
+        if models == "visi":
+            models = ""
+       
         filtri = {
-            "marka": self.marka_entry.get().strip(),
-            "modelis": self.modelis_entry.get().strip(),
-            "cena_min": parverst_skaitli(self.cena_min_entry.get()),
-            "cena_max": parverst_skaitli(self.cena_max_entry.get()),
-            "gads_min": parverst_skaitli(self.gads_min_entry.get()),
-            "gads_max": parverst_skaitli(self.gads_max_entry.get()),
-            "nobraukums_max": parverst_skaitli(self.nobraukums_entry.get()),
+        "marka": marka,
+        "modelis": models,
+        "dzinejs": dzinejs,
+        "cena_min": parverst_skaitli(self.cena_min_entry.get()),
+        "cena_max": parverst_skaitli(self.cena_max_entry.get()),
+        "gads_min": parverst_skaitli(self.gads_min_entry.get()),
+        "gads_max": parverst_skaitli(self.gads_max_entry.get()),
+        "nobraukums_max": parverst_skaitli(self.nobraukums_entry.get()),
         }
         atrastie = filtre_autos(self.visi_auto, filtri)
         self.atjaunot_tabulu(atrastie)
 
+    def atjaunot_modelus(self, event=None):
+        izveleta_marka = self.marka_entry.get().strip().lower()
+        izveleta_dzinejs = self.dzinejs_entry.get().strip().lower()
+        modeli = set()
+        for auto in self.visi_auto:
+            auto_marka = auto.get("brand", "").lower()
+            auto_engine = auto.get("engine", "").lower()
+            auto_modelis = auto.get("model")
+
+            
+ 
+            # Ja izvēlēts "Visas" vai marka sakrīt ar izvēlēto -> pievienojam modeli sarakstam
+            if auto_modelis and (izveleta_marka in ("", "visas") or izveleta_marka in auto_marka):
+                modeli.add(auto_modelis)
+
+        self.modelis_entry["values"] = ["Visi"] + sorted(modeli)
+        self.modelis_entry.set("Visi")   
+
+
     def notirit(self):
         for lauks in (
             self.marka_entry,
+            self.dzinejs_entry,
             self.modelis_entry,
             self.cena_min_entry,
             self.cena_max_entry,
