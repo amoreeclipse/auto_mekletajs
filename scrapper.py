@@ -1,10 +1,11 @@
 import requests
 import csv
 import time
+import re
 from math import isfinite
 from pathlib import Path
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 
 BASE_URL = "https://www.ss.com/lv/transport/cars/"
@@ -22,7 +23,8 @@ COLUMNS = [
     "price",
     "url",
     "fuel",
-    "engine_volume"
+    "engine_volume",
+    "image_url"
 ]
 
 
@@ -223,6 +225,7 @@ def normalize_model(model):
         "",
         "-",
         "another",
+        "anader",
         "other",
         "others",
         "cits",
@@ -338,6 +341,21 @@ def parse_mileage(mileage):
         return None
 
 
+# Cenas formāts: tūkstošu atdalītāji un, ja norādīti, centi.
+def parse_price(value):
+    value = "".join(value.split()).removesuffix("€")
+    if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d{1,2})?", value):
+        value = value.replace(",", "")
+    elif re.fullmatch(r"\d+(,\d{1,2})?", value):
+        value = value.replace(",", ".")
+    elif not re.fullmatch(r"\d+(\.\d{1,2})?", value):
+        raise ValueError("Nederīga cena")
+    number = float(value)
+    if not isfinite(number) or number <= 0:
+        raise ValueError("Nederīga cena")
+    return int(number) if number.is_integer() else number
+
+
 # Automašīnu datu iegūšana no vienas lapas
 def get_cars(source, url, brand_names=None):
 
@@ -447,11 +465,7 @@ def get_cars(source, url, brand_names=None):
 
             year = int(year)
 
-            price = int(
-                "".join(price.split())
-                .replace("€", "")
-                .replace(",", "")
-            )
+            price = parse_price(price)
 
         except ValueError:
 
@@ -474,9 +488,23 @@ def get_cars(source, url, brand_names=None):
 
         car_url = urljoin(url, link["href"])
 
+        parts = urlsplit(car_url)
+        car_url = urlunsplit(("https", "www.ss.com", parts.path, "", ""))
+        if parts.hostname not in ("www.ss.com", "ss.com", "www.ss.lv", "ss.lv"):
+            continue
         if "/msg/lv/transport/cars/" not in car_url:
 
             continue
+
+        # Saraksta priekšskatījuma attēls (ja sludinājumā tas ir pieejams).
+        image = cells[1].find("img")
+        image_url = ""
+        if image:
+            src = image.get("data-src") or image.get("src")
+            if src:
+                candidate = urljoin(url, src)
+                if urlsplit(candidate).scheme in ("http", "https"):
+                    image_url = candidate
 
         # Automašīnas datu vārdnīca
         car = {
@@ -488,7 +516,8 @@ def get_cars(source, url, brand_names=None):
             "price": price,
             "url": car_url,
             "fuel": fuel,
-            "engine_volume": engine_volume
+            "engine_volume": engine_volume,
+            "image_url": image_url
         }
 
         cars.append(car)
@@ -512,13 +541,16 @@ def _merge_car(existing, candidate):
         if existing[field] == unknown:
             existing[field] = candidate[field]
 
+    if not existing.get("image_url") and candidate.get("image_url"):
+        existing["image_url"] = candidate["image_url"]
+
     fuel = existing["fuel"]
     candidate_fuel = candidate["fuel"]
 
     # Pretrunas gadījumā saglabā pirmos noteiktos dzinēja datus
     if (
         (fuel == "unknown" and candidate_fuel != "unknown")
-        or (fuel == "petrol_or_gas" and candidate_fuel in ("petrol", "petrol_gas"))
+        or (fuel == "petrol_or_gas" and candidate_fuel in ("petrol", "petrol_gas", "electric", "hybrid", "diesel"))
         or (
             fuel == candidate_fuel != "unknown"
             and existing["engine_volume"] is None
@@ -576,6 +608,8 @@ def get_all_pages(
             f"{new_count} automašīnas"
         )
 
+        if not new_count:
+            break
         url = next_page
         page += 1
 
@@ -608,7 +642,11 @@ def save_cars(cars):
 
 
 # Automašīnu datubāzes atjaunošana
-def update_database(max_pages=MAX_PAGES):
+class UpdateCancelled(Exception):
+    """Atjaunošana pārtraukta, iepriekšējais CSV paliek neskarts."""
+
+
+def update_database(max_pages=MAX_PAGES, progress=None, cancel=None):
 
     brands = get_brands()
 
@@ -637,7 +675,11 @@ def update_database(max_pages=MAX_PAGES):
     print("Marku skaits:", len(brands))
     print("Datu avotu skaits:", len(sources))
 
-    for source, url in sources.items():
+    for index, (source, url) in enumerate(sources.items(), 1):
+        if cancel is not None and cancel.is_set():
+            raise UpdateCancelled("Atjaunošana pārtraukta; iepriekšējā datubāze saglabāta.")
+        if progress:
+            progress(f"Atjaunošana: {index}/{len(sources)} — {source}")
 
         try:
 
@@ -674,6 +716,8 @@ def update_database(max_pages=MAX_PAGES):
     if not all_cars:
         raise ValueError("Nav atrasts neviens sludinājums. Datubāze netika pārrakstīta.")
 
+    if cancel is not None and cancel.is_set():
+        raise UpdateCancelled("Atjaunošana pārtraukta; iepriekšējā datubāze saglabāta.")
     save_cars(all_cars)
 
     print("Izlaisto dublikātu skaits:", duplicates)

@@ -129,14 +129,10 @@ def get_equipment(soup):
     return equipment
 
 
-# Detalizētas informācijas iegūšana
-def get_details(url, refresh=False):
-
-    cache = load_cache()
-
-    # Datu pārbaude kešatmiņā
-    cached = cache.get(url)
-    if not refresh and isinstance(cached, dict):
+# Derīgs kešatmiņas ieraksts (arī filtrēšanai bez tīkla).
+def get_cached_details(url, cache=None):
+    cached = (load_cache() if cache is None else cache).get(url)
+    if isinstance(cached, dict):
         timestamp = cached.get("timestamp")
         data = cached.get("data")
         now = time.time()
@@ -150,6 +146,16 @@ def get_details(url, refresh=False):
                 "unknown", "electric", "diesel", "hybrid", "petrol", "petrol_gas"
             )
         ):
+            return data
+    return None
+
+
+# Detalizētas informācijas iegūšana
+def get_details(url, refresh=False):
+    cache = load_cache()
+    if not refresh:
+        data = get_cached_details(url, cache)
+        if data is not None:
             print("Dati iegūti no kešatmiņas")
             return data
 

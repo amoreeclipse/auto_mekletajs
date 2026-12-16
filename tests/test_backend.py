@@ -58,7 +58,7 @@ class DatabaseTests(BackendTestCase):
                 self.assertEqual(scrapper.update_database(), [car("2.0D")])
             rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))
             self.assertEqual(rows[0], scrapper.COLUMNS)
-            self.assertEqual(len(rows[1]), 9)
+            self.assertEqual(len(rows[1]), len(scrapper.COLUMNS))
 
     def test_duplicates_between_pages_use_later_known_engine(self):
         with (
