@@ -245,33 +245,29 @@ def normalize_model(model):
 
 # Aprīkojuma sludinājumu pārbaude
 def is_equipment(brand, model):
+    brand = " ".join((brand or "").casefold().split())
+    model = " ".join((model or "").casefold().split())
 
-    brand = brand.lower().strip()
-    model = model.lower().strip()
-
+    # Zināmi uzlādes iekārtu, nevis automašīnu ražotāji.
     excluded_brands = {
-        "webasto",
-        "wallbox",
-        "autel",
-        "easee",
-        "go-e",
-        "zaptec",
-        "metallolom",
-        "metāllūžņi"
+        "webasto", "wallbox", "autel", "easee", "go-e", "zaptec",
+        "metallolom", "metāllūžņi", "reach", "e-mignze", "emignze",
+        "dlieca", "chargepoint", "zencar", "duosida", "evlink",
+        "schneider electric", "teltonika", "victron", "abb",
     }
-
-    excluded_items = {
-        ("reach", "pevc4")
-    }
-
     if brand in excluded_brands:
-
         return True
 
-    if (brand, model) in excluded_items:
-
+    # Pārbauda tikai marku/modeli, nevis auto aprakstu, kurā var būt minēta
+    # komplektā iekļauta uzlādes ierīce. Neizslēdz auto ar mazu cenu.
+    name = f"{brand} {model}"
+    if re.search(r"\b(?:pevc\s*\d+|wallbox|evse|charging station|charging cable|"
+                 r"uzlādes stacija|uzlādes iekārta|uzlādes kabelis|lādētājs|"
+                 r"зарядная станция|зарядное устройство)\b", name):
         return True
-
+    # Jaudas apzīmējums bez automašīnas modeļa ir raksturīgs lādētājiem.
+    if brand in {"citas markas", "other", "citi"} and re.search(r"\b\d+\s*kw\b", model):
+        return True
     return False
 
 

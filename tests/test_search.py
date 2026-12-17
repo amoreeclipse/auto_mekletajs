@@ -67,6 +67,31 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(rows[0]["image_url"], "https://i.ss.com/pic.jpg")
         self.assertEqual(rows[0]["url"], url)
 
+    def test_equipment_from_screenshot_not_loaded_from_old_csv(self):
+        equipment = [car("Reach", "pevc1", 119, "electric"),
+                     car("Reach", "Pevc2", 135, "electric"),
+                     car("E-mignze", "Citi", 170, "electric"),
+                     car("Dlieca", "22kv 32 Dlieca 22kv 32", 360, "electric")]
+        with TemporaryDirectory() as d:
+            path = Path(d) / "cars.csv"
+            with path.open("w", encoding="utf-8", newline="") as handle:
+                w = csv.DictWriter(handle, fieldnames=scrapper.COLUMNS, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(equipment + self.cars)
+            self.assertEqual([x["brand"] for x in search.load_cars(path)], ["BMW", "BMW", "Tesla"])
+        self.assertFalse(scrapper.is_equipment("Tesla", "Model 3"))
+        self.assertFalse(scrapper.is_equipment("Hyundai", "Kona"))
+        self.assertTrue(scrapper.is_equipment("Citas markas", "Wallbox 22 kW"))
+
+    def test_detail_photo_prefers_gallery_link(self):
+        from bs4 import BeautifulSoup
+        import details
+        html = '<div id="pic_dv"><a href="https://i.ss.com/gallery/car.jpg"><img src="https://i.ss.com/gallery/thumb.jpg"></a></div>'
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(details.get_photo_url(soup, scrapper.BASE_URL), "https://i.ss.com/gallery/car.jpg")
+        soup = BeautifulSoup('<img src="https://other.example/gallery/fake.jpg">', "html.parser")
+        self.assertIsNone(details.get_photo_url(soup, scrapper.BASE_URL))
+
     def test_cancel_update_preserves_existing_file(self):
         import threading
         stop = threading.Event()

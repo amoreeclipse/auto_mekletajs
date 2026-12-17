@@ -52,9 +52,9 @@ no CSV, kartītē parādās precīzā vērtība, ja tā pieejama.
   atbilstību. Ja lietotājs pārtrauc pārbaudi, tiek rādīti daļēji rezultāti.
 - Sludinājumu pieejamību un precizitāti nosaka datu avots. Dati nav
   reāllaika plūsma: saraksts ir pēdējās veiksmīgās atjaunošanas momentuzņēmums.
-  Kartīti var atjaunot atsevišķi.
+  Kartīti var atjaunot atsevišķi. Tajā attēls tiek meklēts sludinājuma galerijā, bet, ja tas nav pieejams, izmanto saraksta priekšskatījumu.
 - SS.COM sludinājumiem bez strukturēta aprīkojuma vai foto parādās tikai
-  pieejamie dati. VIN un tālruņu aizsardzība netiek apieta.
+  pieejamie dati. Zināmās uzlādes ierīču markas un modeļus filtrē arī ielādējot vecu CSV. VIN un tālruņu aizsardzība netiek apieta.
 - Starp sarakstu un precizēšanas pieprasījumiem ievēro pauzi, katram ir
   15 sekunžu taimauts. Attēlus ielādē tikai redzamās rezultātu lapas 30 rindām.
 

@@ -13,7 +13,7 @@ FUEL_LABELS = {
 
 def load_cars(path=CSV_FILE):
     """CSV skaitļus atjauno kā skaitļus; vecākiem failiem attēls nav obligāts."""
-    from scrapper import parse_engine
+    from scrapper import parse_engine, is_equipment
     cars = []
     with open(path, encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
@@ -21,6 +21,8 @@ def load_cars(path=CSV_FILE):
             raise ValueError("Nederīga cars.csv struktūra")
         for row in reader:
             try:
+                if is_equipment(row.get("brand"), row.get("model")):
+                    continue
                 for key in ("year", "mileage"):
                     row[key] = int(row[key]) if row[key] else None
                 row["price"] = float(row["price"]) if row["price"] else None

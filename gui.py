@@ -8,7 +8,7 @@ from datetime import datetime
 from tkinter import messagebox, ttk
 
 import requests
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, ImageOps
 
 import details
 import scrapper
@@ -370,59 +370,156 @@ class AutoMekletajsApp:
         car = self.rows[iid]
         win = tk.Toplevel(self.root)
         win.title(f"{car['brand']} {car['model']}")
-        win.geometry("680x650")
+        win.geometry("940x645")
+        win.minsize(780, 520)
         win.transient(self.root)
-        ttk.Label(win, text=f"{car['brand']} {car['model']}  •  {car['price']} €", style="Heading.TLabel").pack(anchor="w", padx=14, pady=12)
-        ttk.Button(win, text="Atvērt sludinājumu SS.COM", command=lambda: webbrowser.open(car["url"])).pack(anchor="w", padx=14)
-        status = ttk.Label(win, text="Ielādē detalizētu informāciju…")
-        status.pack(anchor="w", padx=14, pady=8)
-        frame = ttk.Frame(win)
-        frame.pack(fill="both", expand=True, padx=14, pady=4)
-        text = tk.Text(frame, wrap="word", font=("Segoe UI", 11), relief="flat")
+
+        header = ttk.Frame(win, padding=(16, 12, 16, 4))
+        header.pack(fill="x")
+        ttk.Label(header, text=f"{car['brand']} {car['model']}  •  {car['price']} €",
+                  style="Heading.TLabel").pack(side="left")
+        ttk.Button(header, text="Atvērt SS.COM", command=lambda: webbrowser.open(car["url"])).pack(side="right")
+        status = ttk.Label(win, text="Ielādē detalizētu informāciju…", wraplength=850)
+        status.pack(anchor="w", padx=16, pady=(0, 7))
+
+        # Galvenie parametri un auto foto vienmēr ir redzami bez ritināšanas.
+        overview = ttk.Frame(win, padding=(16, 0, 16, 8))
+        overview.pack(fill="x")
+        photo = tk.Canvas(overview, width=320, height=222, bg="#e7e9ec", highlightthickness=0)
+        photo.pack(side="left", anchor="n", padx=(0, 16))
+        photo.create_text(160, 111, text="Ielādē foto…", fill="#626b75")
+        specs = ttk.LabelFrame(overview, text="Pamatinformācija", padding=8)
+        specs.pack(side="left", fill="both", expand=True)
+        fields = (("production_date", "Izlaiduma datums"), ("engine", "Motors"),
+                  ("fuel", "Degviela"), ("transmission", "Ātrumkārba"),
+                  ("mileage_exact", "Nobraukums (km)"), ("body_type", "Virsbūve"),
+                  ("inspection", "Tehniskā apskate"), ("color", "Krāsa"))
+        values = {}
+        for row, (key, title) in enumerate(fields):
+            ttk.Label(specs, text=title + ":").grid(row=row, column=0, sticky="nw", padx=(0, 12), pady=2)
+            if key == "color":
+                color_row = ttk.Frame(specs)
+                color_row.grid(row=row, column=1, sticky="w", pady=2)
+                swatch = tk.Canvas(color_row, width=25, height=17, highlightthickness=0)
+                swatch.pack(side="left", padx=(0, 6))
+                values[key] = ttk.Label(color_row, text="–", wraplength=290)
+                values[key].pack(side="left")
+            else:
+                values[key] = ttk.Label(specs, text="–", wraplength=330)
+                values[key].grid(row=row, column=1, sticky="w", pady=2)
+        specs.columnconfigure(1, weight=1)
+
+        # Aprīkojuma vienības grupē pēc kategorijām, nevis katru savā rindā.
+        frame = ttk.LabelFrame(win, text="Aprīkojums", padding=8)
+        frame.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        text = tk.Text(frame, wrap="word", font=("Segoe UI", 10), relief="flat", padx=6, pady=4, height=8)
+        text.tag_configure("category", font=("Segoe UI", 10, "bold"), spacing1=5)
         scroll = ttk.Scrollbar(frame, command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
+        text.configure(yscrollcommand=scroll.set, state="disabled")
         scroll.pack(side="right", fill="y")
         text.pack(fill="both", expand=True)
-        swatch = tk.Canvas(win, height=28, width=120, highlightthickness=0)
-        swatch.pack(anchor="w", padx=14, pady=6)
-        def display(data):
-            if not win.winfo_exists():
-                return
-            status.configure(text="Informācija par automašīnu")
-            text.configure(state="normal")
-            text.delete("1.0", tk.END)
-            fields = (("Izlaiduma datums", data.get("production_date") or car["year"]),
-                      ("Motors", data.get("engine") or car["engine"]),
-                      ("Degviela", FUEL_LABELS.get(data.get("fuel"), FUEL_LABELS.get(car.get("fuel"), "Nav norādīts"))),
-                      ("Ātrumkārba", data.get("transmission")), ("Nobraukums (km)", data.get("mileage_exact")),
-                      ("Krāsa", data.get("color")), ("Virsbūve", data.get("body_type")), ("Tehniskā apskate", data.get("inspection")))
-            for label, value in fields:
-                text.insert(tk.END, f"{label}: {value if value is not None else 'Nav norādīts'}\n")
-            text.insert(tk.END, "\nAprīkojums\n")
-            equipment = data.get("equipment") or {}
-            for category, values in equipment.items():
-                if values:
-                    text.insert(tk.END, f"\n{category}:\n • " + "\n • ".join(values) + "\n")
-            if not any(equipment.values()):
-                text.insert(tk.END, "Sludinājumā nav strukturētu aprīkojuma datu.\n")
-            text.configure(state="disabled")
+        footer = ttk.Frame(win, padding=(16, 3, 16, 10))
+        footer.pack(fill="x")
+
+        def show_photo(image):
+            photo.delete("all")
+            if image is None:
+                photo.create_text(160, 111, text="Foto nav pieejams", fill="#626b75")
+            else:
+                # Saglabā atsauci uz PhotoImage, kamēr atvērta kartīte.
+                photo.image = ImageTk.PhotoImage(image)
+                photo.create_image(160, 111, image=photo.image)
+
+        def paint(data):
+            display_data = dict(data)
+            display_data["production_date"] = data.get("production_date") or car.get("year")
+            display_data["engine"] = data.get("engine") or car.get("engine")
+            fuel = data.get("fuel")
+            if fuel in (None, "unknown"):
+                fuel = car.get("fuel")
+            display_data["fuel"] = FUEL_LABELS.get(fuel, "Nav norādīts")
+            mileage = data.get("mileage_exact")
+            if mileage is None:
+                mileage = car.get("mileage")
+                display_data["mileage_exact"] = ("~ " + f"{mileage:,}".replace(",", " ")) if mileage is not None else None
+            else:
+                display_data["mileage_exact"] = f"{mileage:,}".replace(",", " ")
             swatch.delete("all")
             color = data.get("color_hex")
+            color_name = data.get("color") or "Nav norādīts"
             if color:
                 try:
-                    swatch.create_rectangle(1, 1, 118, 26, fill=color, outline="#808080")
+                    swatch.create_rectangle(1, 1, 24, 16, fill=color, outline="#808080")
+                    color_name += f" ({color.upper()})"
                 except tk.TclError:
                     pass
+            display_data["color"] = color_name
+            for key, label in values.items():
+                value = display_data.get(key)
+                label.configure(text=str(value) if value is not None else "Nav norādīts")
+            text.configure(state="normal")
+            text.delete("1.0", tk.END)
+            for category, items in (data.get("equipment") or {}).items():
+                if items:
+                    text.insert(tk.END, f"{category}: ", "category")
+                    text.insert(tk.END, ", ".join(items) + "\n")
+            if text.index("end-1c") == "1.0":
+                text.insert(tk.END, "Sludinājumā nav strukturētu aprīkojuma datu.")
+            text.configure(state="disabled")
+            text.yview_moveto(0)
+
+        def download_photo(data):
+            urls = dict.fromkeys(filter(None, (data.get("photo_url"), car.get("image_url"))))
+            for url in urls:
+                try:
+                    response = requests.get(url, timeout=8)
+                    response.raise_for_status()
+                    if len(response.content) > 10_000_000:
+                        continue
+                    with Image.open(io.BytesIO(response.content)) as original:
+                        image = ImageOps.exif_transpose(original).convert("RGB")
+                        return ImageOps.contain(image, (320, 222), Image.Resampling.LANCZOS)
+                except (requests.RequestException, OSError, ValueError):
+                    continue
+            return None
+
+        def work(force):
+            error = None
+            try:
+                data = details.get_details(car["url"], refresh=force)
+            except (requests.RequestException, OSError, ValueError) as exc:
+                data, error = {}, str(exc)
+            return data, download_photo(data), error
+
+        def display(result):
+            if not win.winfo_exists():
+                return
+            data, image, error = result
+            paint(data)
+            show_photo(image)
+            status.configure(text=f"Detalizācija nav pieejama: {error}." if error else "Informācija par automašīnu")
+            refresh_button.configure(state="normal")
+
         def handle_error(error):
             if win.winfo_exists():
-                display({})
-                status.configure(text=f"Detalizācija nav pieejama: {error}. Var atvērt SS.COM.", wraplength=600)
+                status.configure(text=f"Detalizācija nav pieejama: {error}.")
+                refresh_button.configure(state="normal")
+
         def refresh(force=False):
             if self.busy:
                 return
             status.configure(text="Ielādē detalizētu informāciju…")
-            self.start_work(lambda: details.get_details(car["url"], refresh=force), display, on_error=handle_error)
-        ttk.Button(win, text="Atjaunot kartīti", command=lambda: refresh(True)).pack(anchor="w", padx=14, pady=6)
+            refresh_button.configure(state="disabled")
+            self.start_work(lambda: work(force), display, on_error=handle_error)
+
+        refresh_button = ttk.Button(footer, text="Atjaunot kartīti", command=lambda: refresh(True))
+        refresh_button.pack(side="left")
+        ttk.Button(footer, text="Aizvērt", command=win.destroy).pack(side="right")
+        paint({})
+        if iid in self.images:
+            photo.delete("all")
+            photo.image = self.images[iid]
+            photo.create_image(160, 111, image=photo.image)
         refresh()
 
     def start_work(self, work, done, on_error=None, cancellable=False):
