@@ -57,10 +57,7 @@ def filtre_autos(auto_saraksts, filtri):
     for auto in auto_saraksts:
         marka = filtri.get("marka", "").casefold()
         modelis = filtri.get("modelis", "").casefold()
-        modeli = filtri.get("modeli") or ()
         if marka and marka not in auto["brand"].casefold():
-            continue
-        if modeli and auto["model"].casefold() not in {m.casefold() for m in modeli}:
             continue
         if modelis and modelis not in auto["model"].casefold():
             continue

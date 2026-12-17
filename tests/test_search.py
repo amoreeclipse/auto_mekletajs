@@ -24,8 +24,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(search.filtre_autos(self.cars, {"nobraukums_max": 150000}), self.cars[:2])
         self.assertEqual(search.filtre_autos(self.cars, {"volume_min": 3}), self.cars[1:2])
 
-    def test_multi_model(self):
-        self.assertEqual(search.filtre_autos(self.cars, {"modeli": ["320", "Model 3"]}), self.cars[::2])
+    def test_single_model(self):
+        self.assertEqual(search.filtre_autos(self.cars, {"marka": "bmw", "modelis": "320"}), self.cars[:1])
 
     def test_fuel_candidates_and_exact_match(self):
         filters = {"fuel": "petrol_gas", "transmission": "Manuāla", "body_type": "Sedans"}

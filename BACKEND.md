@@ -43,7 +43,7 @@ no CSV, kartītē parādās precīzā vērtība, ja tā pieejama.
 
 ## Filtri un ierobežojumi
 
-- Sarakstā var atlasīt degvielu, marku, vairākus modeļus, cenu, gadu,
+- Sarakstā var atlasīt degvielu, marku, modeli, cenu, gadu,
   nobraukumu un dzinēja tilpumu. Rezultātus kārto ar klikšķi uz kolonnas.
 - `petrol_or_gas` ir provizorisks veids: sarakstā SS.COM neatšķir benzīnu
   no benzīna/gāzes. Precīzu veidu, kārbu un virsbūvi pārbauda kartītē tikai

@@ -37,7 +37,6 @@ class AutoMekletajsApp:
         self.image_generation = 0
         self.images = {}
         self.rows = {}
-        self.selected_models = []
         self.build_ui()
         self.root.after(75, self.poll_events)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -67,16 +66,15 @@ class AutoMekletajsApp:
         f.pack(fill="x", padx=14, pady=4)
         self.brand = self.combo(f, "Marka", 0, 0, [ALL])
         self.model = self.combo(f, "Modelis", 0, 2, [ALL])
-        self.multi_button = ttk.Button(f, text="Vairāki modeļi…", command=self.choose_models)
-        self.multi_button.grid(row=0, column=4, sticky="ew", padx=4)
-        self.fuel = self.combo(f, "Degviela", 1, 0, list(FUEL_OPTIONS), readonly=True)
-        self.transmission = self.combo(f, "Ātrumkārba", 1, 2, [ALL, "Manuāla", "Automāts"], readonly=True)
-        self.body = self.combo(f, "Virsbūve", 1, 4, [ALL, "Sedans", "Universāls", "Hečbeks", "Kupeja", "Kabriolets", "Džips", "Minivens", "Pikaps", "Krosovers", "Mikroautobuss"])
+        self.fuel = self.combo(f, "Degviela", 0, 4, list(FUEL_OPTIONS), readonly=True)
+        self.transmission = self.combo(f, "Ātrumkārba", 3, 4, [ALL, "Manuāla", "Automāts"], readonly=True)
+        self.body = self.combo(f, "Virsbūve", 2, 4, [ALL, "Sedans", "Universāls", "Hečbeks", "Kupeja", "Kabriolets", "Džips", "Minivens", "Pikaps", "Krosovers", "Mikroautobuss"])
         self.entries = {}
-        for i, (key, label) in enumerate((("cena_min", "Cena no (€)"), ("cena_max", "Cena līdz (€)"),
-              ("gads_min", "Gads no"), ("gads_max", "Gads līdz"),
-              ("nobraukums_max", "Nobraukums līdz (km)"), ("volume_min", "Tilpums no (l)"), ("volume_max", "Tilpums līdz (l)"))):
-            row, col = 2 + i // 3, 2 * (i % 3)
+        for key, label, row, col in (
+                ("cena_min", "Cena no (€)", 1, 0), ("cena_max", "Cena līdz (€)", 1, 2),
+                ("nobraukums_max", "Nobraukums līdz (km)", 1, 4),
+                ("gads_min", "Gads no", 2, 0), ("gads_max", "Gads līdz", 2, 2),
+                ("volume_min", "Tilpums no (l)", 3, 0), ("volume_max", "Tilpums līdz (l)", 3, 2)):
             ttk.Label(f, text=label).grid(row=row, column=col, sticky="w", padx=4, pady=4)
             entry = ttk.Entry(f, width=16)
             entry.grid(row=row, column=col+1, sticky="ew", padx=4)
@@ -84,13 +82,8 @@ class AutoMekletajsApp:
             self.entries[key] = entry
         for col in (1, 3, 5):
             f.columnconfigure(col, weight=1)
-        # Cenas augšējā robeža ar slīdni; 0 nozīmē neierobežotu cenu.
-        ttk.Label(f, text="Maks. cena").grid(row=4, column=2, sticky="w", padx=4)
-        self.price_slider = ttk.Scale(f, from_=0, to=100000, command=self.set_price)
-        self.price_slider.grid(row=4, column=3, columnspan=2, sticky="ew", padx=4)
-        self.price_slider.set(0)
         controls = ttk.Frame(f)
-        controls.grid(row=5, column=0, columnspan=6, sticky="ew", pady=(6, 0))
+        controls.grid(row=4, column=0, columnspan=6, sticky="ew", pady=(6, 0))
         self.search_button = ttk.Button(controls, text="Meklēt", command=self.search)
         self.search_button.pack(side="left")
         self.clear_button = ttk.Button(controls, text="Notīrīt filtrus", command=self.reset)
@@ -101,8 +94,6 @@ class AutoMekletajsApp:
         self.brand.bind("<<ComboboxSelected>>", self.brand_changed)
         self.brand.bind("<KeyRelease>", self.brand_changed)
         self.fuel.bind("<<ComboboxSelected>>", self.fuel_changed)
-        self.model.bind("<<ComboboxSelected>>", self.single_model)
-        self.model.bind("<KeyRelease>", self.single_model)
 
         bar = ttk.Frame(self.root, padding=(14, 5))
         bar.pack(fill="x")
@@ -150,13 +141,6 @@ class AutoMekletajsApp:
         value = widget.get().strip()
         return "" if value == ALL else value
 
-    def set_price(self, value):
-        entry = self.entries["cena_max"]
-        entry.delete(0, tk.END)
-        price = round(float(value) / 500) * 500
-        if price:
-            entry.insert(0, str(price))
-
     def set_cars(self, cars):
         self.visi_auto = cars
         self.fuel_changed()
@@ -182,35 +166,11 @@ class AutoMekletajsApp:
                          and fuel_candidate(c, fuel)}, key=str.casefold)
         self.model["values"] = [ALL] + models
         self.model.set(ALL)
-        self.selected_models = []
-        self.multi_button.configure(text="Vairāki modeļi…", state="normal" if brand else "disabled")
         self.model.configure(state="normal" if brand else "disabled")
-
-    def single_model(self, event=None):
-        self.selected_models = []
-        self.multi_button.configure(text="Vairāki modeļi…")
-
-    def choose_models(self):
-        win = tk.Toplevel(self.root)
-        win.title("Modeļu izvēle")
-        win.geometry("325x420")
-        win.transient(self.root)
-        box = tk.Listbox(win, selectmode="multiple", exportselection=False)
-        box.pack(expand=True, fill="both", padx=10, pady=10)
-        for i, model in enumerate(self.model["values"][1:]):
-            box.insert(tk.END, model)
-            if model in self.selected_models:
-                box.selection_set(i)
-        def apply():
-            self.selected_models = [box.get(i) for i in box.curselection()]
-            self.model.set(ALL)
-            self.multi_button.configure(text=f"Modeļi: {len(self.selected_models)}" if self.selected_models else "Vairāki modeļi…")
-            win.destroy()
-        ttk.Button(win, text="Apstiprināt", command=apply).pack(pady=5)
 
     def get_filters(self):
         f = {"marka": self.selected(self.brand), "modelis": self.selected(self.model),
-             "modeli": self.selected_models[:], "fuel": FUEL_OPTIONS.get(self.fuel.get()),
+             "fuel": FUEL_OPTIONS.get(self.fuel.get()),
              "transmission": self.selected(self.transmission), "body_type": self.selected(self.body)}
         if f["transmission"] in ("Automāts", "Automāt"):
             f["transmission"] = "Automāt"
@@ -290,7 +250,6 @@ class AutoMekletajsApp:
         self.transmission.set(ALL)
         self.body.set(ALL)
         self.fuel_changed()
-        self.price_slider.set(0)
         for entry in self.entries.values():
             entry.delete(0, tk.END)
         self.show_results(self.visi_auto[:])
