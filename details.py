@@ -2,6 +2,7 @@ import requests
 import json
 import time
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 
@@ -67,6 +68,33 @@ def get_color_hex(soup):
     return None
 
 
+# Sludinājuma foto. Vispirms meklē pilna izmēra saiti, tad galerijas attēlu.
+def get_photo_url(soup, page_url):
+    def valid(value):
+        if not value:
+            return None
+        url = urljoin(page_url, value)
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if (parts.scheme in ("http", "https") and
+                (host.endswith(".ss.com") or host.endswith(".ss.lv")) and
+                parts.path.lower().endswith((".jpg", ".jpeg", ".png", ".webp")) and
+                ("/gallery/" in parts.path.lower() or host.startswith("i."))):
+            return url
+        return None
+
+    for element in soup.select('#pic_dv a[href], a[id^="pic_"][href], a[href*="/gallery/"]'):
+        url = valid(element.get("href"))
+        if url:
+            return url
+    for element in soup.select('#pic_dv img, img[id^="pic_"], img[src*="/gallery/"], img[data-src*="/gallery/"]'):
+        url = valid(element.get("data-src") or element.get("src"))
+        if url:
+            return url
+    meta = soup.find("meta", property="og:image")
+    return valid(meta.get("content")) if meta else None
+
+
 # Degvielas veida noteikšana
 def get_fuel(engine):
 
@@ -129,14 +157,10 @@ def get_equipment(soup):
     return equipment
 
 
-# Detalizētas informācijas iegūšana
-def get_details(url, refresh=False):
-
-    cache = load_cache()
-
-    # Datu pārbaude kešatmiņā
-    cached = cache.get(url)
-    if not refresh and isinstance(cached, dict):
+# Derīgs kešatmiņas ieraksts (arī filtrēšanai bez tīkla).
+def get_cached_details(url, cache=None):
+    cached = (load_cache() if cache is None else cache).get(url)
+    if isinstance(cached, dict):
         timestamp = cached.get("timestamp")
         data = cached.get("data")
         now = time.time()
@@ -150,6 +174,16 @@ def get_details(url, refresh=False):
                 "unknown", "electric", "diesel", "hybrid", "petrol", "petrol_gas"
             )
         ):
+            return data
+    return None
+
+
+# Detalizētas informācijas iegūšana
+def get_details(url, refresh=False):
+    cache = load_cache()
+    if not refresh:
+        data = get_cached_details(url, cache)
+        if data is not None:
             print("Dati iegūti no kešatmiņas")
             return data
 
@@ -192,6 +226,7 @@ def get_details(url, refresh=False):
         "body_type": get_value(soup, "tdo_32"),
         "inspection": get_value(soup, "tdo_223"),
         "equipment": get_equipment(soup),
+        "photo_url": get_photo_url(soup, url),
         "url": url
     }
 
